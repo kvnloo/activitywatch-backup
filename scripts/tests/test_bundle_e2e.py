@@ -1451,11 +1451,11 @@ def test_entry_point_exit_during_tier1_fails(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "initialized,dialog,passed",
-    [(True, False, True), (False, False, False), (True, True, False)],
+    "initialized,dialog,query_error,passed",
+    [(True, False, False, True), (False, False, False, False), (True, True, False, False), (True, False, True, False)],
 )
 def test_required_qt_tray_checks_startup_and_early_window_events(
-    tmp_path, monkeypatch, initialized, dialog, passed
+    tmp_path, monkeypatch, initialized, dialog, query_error, passed
 ):
     entry = tmp_path / "aw-qt"
     entry.write_text("entry point")
@@ -1479,6 +1479,8 @@ def test_required_qt_tray_checks_startup_and_early_window_events(
         if url.endswith("/info"):
             return {"testing": False}
         if "/events?" in url:
+            if query_error:
+                raise OSError("server exited before tray validation")
             return [{"data": {"app": "aw-qt", "title": "Systray"}}] if dialog else []
         return {"aw-watcher-window_test": {}}
 
@@ -1507,6 +1509,9 @@ def test_required_qt_tray_checks_startup_and_early_window_events(
     assert report["passed"] is passed
     assert report["qt_tray"]["initialized"] is initialized
     assert report["qt_tray"]["systray_window_events"] == int(dialog)
+    if query_error:
+        assert any("server exited before tray validation" in failure for failure in report["failures"])
+        assert "shutdown" in report
     # Query the whole isolated run, not the driver's start-filtered window events:
     # the startup dialog can disappear before the Tier 1 driver starts.
     assert any("aw-watcher-window_test/events?limit=-1" in url for url in urls)
