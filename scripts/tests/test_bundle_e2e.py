@@ -1999,12 +1999,15 @@ def test_web_ui_check_fails_when_the_retry_fails_too(monkeypatch, tmp_path):
     assert [a["stderr_tail"] for a in result["attempts"]] == ["stuck", "stuck"]
 
 
+@pytest.mark.parametrize("bucket_prefix", ["aw-watcher-window_", "aw-watcher-afk_"])
+@pytest.mark.parametrize("window_bucket", [True, False])
 @pytest.mark.parametrize(
     "initialized,dialog,query_error,passed",
     [(True, False, False, True), (False, False, False, False), (True, True, False, False), (True, False, True, False)],
 )
 def test_required_qt_tray_checks_startup_and_early_window_events(
-    tmp_path, monkeypatch, initialized, dialog, query_error, passed
+    tmp_path, monkeypatch, initialized, dialog, query_error, passed,
+    bucket_prefix, window_bucket,
 ):
     entry = tmp_path / "aw-qt"
     entry.write_text("entry point")
@@ -2031,7 +2034,10 @@ def test_required_qt_tray_checks_startup_and_early_window_events(
             if query_error:
                 raise OSError("server exited before tray validation")
             return [{"data": {"app": "aw-qt", "title": "Systray"}}] if dialog else []
-        return {"aw-watcher-window_test": {}}
+        buckets = {"aw-watcher-afk_test": {}}
+        if window_bucket:
+            buckets["aw-watcher-window_test"] = {}
+        return buckets
 
     monkeypatch.setattr(e2e, "port_in_use", lambda port: False)
     monkeypatch.setattr(e2e, "unpack", lambda *args: tmp_path)
@@ -2049,18 +2055,21 @@ def test_required_qt_tray_checks_startup_and_early_window_events(
             "--interval",
             "0.01",
             "--require-qt-tray",
+            "--bucket-prefix",
+            bucket_prefix,
             "--workdir",
             str(tmp_path / "work"),
         ]
     )
-    args.bucket_prefix = ["aw-watcher-window_"]
     report = e2e.run(args)
-    assert report["passed"] is passed
+    assert report["passed"] is (passed and window_bucket)
     assert report["qt_tray"]["initialized"] is initialized
-    assert report["qt_tray"]["systray_window_events"] == int(dialog)
-    if query_error:
+    assert report["qt_tray"]["systray_window_events"] == int(dialog and window_bucket)
+    if not window_bucket:
+        assert any("no bucket with prefix aw-watcher-window_" in failure for failure in report["failures"])
+    if query_error and window_bucket:
         assert any("server exited before tray validation" in failure for failure in report["failures"])
         assert "shutdown" in report
     # Query the whole isolated run, not the driver's start-filtered window events:
     # the startup dialog can disappear before the Tier 1 driver starts.
-    assert any("aw-watcher-window_test/events?limit=-1" in url for url in urls)
+    assert any("aw-watcher-window_test/events?limit=-1" in url for url in urls) is window_bucket
