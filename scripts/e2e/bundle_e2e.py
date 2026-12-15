@@ -56,6 +56,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from collections import defaultdict
 from datetime import datetime
 from html.parser import HTMLParser
@@ -2160,7 +2161,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         report = run(args)
         code = 0 if report["passed"] else 1
-    except (SetupError, subprocess.SubprocessError, OSError, zipfile.BadZipFile, tarfile.TarError) as e:
+    except (
+        SetupError,
+        subprocess.SubprocessError,
+        OSError,
+        zipfile.BadZipFile,
+        tarfile.TarError,
+        zlib.error,  # corrupt DEFLATE member in the stdlib ZIP fallback
+    ) as e:
         report = {"artifact": args.artifact, "passed": False, "setup_error": str(e)}
         code = 2
     text = json.dumps(report, indent=2, sort_keys=True)
